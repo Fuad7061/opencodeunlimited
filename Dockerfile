@@ -7,18 +7,16 @@ RUN go mod download
 COPY gateway/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /oc-gateway .
 
-FROM ghcr.io/jasonxu114514/opencode2api:v1.4.5
-USER root
+FROM ghcr.io/jasonxu114514/opencode2api:v1.4.5 AS engine
 
-# Install optional Tor fallback cleanly regardless of Alpine or Debian base
-RUN if command -v apk >/dev/null 2>&1; then \
-      apk add --no-cache ca-certificates tor; \
-    elif command -v apt-get >/dev/null 2>&1; then \
-      apt-get update && apt-get install -y --no-install-recommends ca-certificates tor && \
-      rm -rf /var/lib/apt/lists/*; \
-    fi
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tor
 
+COPY --from=engine /usr/local/bin/ /usr/local/bin/
+COPY --from=engine /app/ /app/
 COPY --from=gateway-builder /oc-gateway /usr/local/bin/oc-gateway
+
+WORKDIR /app
 
 ENV PORT=8080 \
     STATE_DIR=/var/lib/opencode2api \

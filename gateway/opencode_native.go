@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -117,7 +116,7 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 	upstreamPayload, _ := json.Marshal(reqMap)
 	proxies := a.egressCandidates()
 
-	// Build attempt list: custom proxies + up to 5 Tor circuits (with NEWNYM rotation) + direct
+	// Build attempt list: custom proxies + up to 3 Tor circuits (with NEWNYM rotation) + direct
 	type attempt struct {
 		proxy string
 		renew bool
@@ -127,8 +126,6 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 		if strings.Contains(p, "19050") {
 			attempts = append(attempts,
 				attempt{proxy: p, renew: false},
-				attempt{proxy: p, renew: true},
-				attempt{proxy: p, renew: true},
 				attempt{proxy: p, renew: true},
 				attempt{proxy: p, renew: true},
 			)
@@ -179,18 +176,6 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 			break
 		}
 		lastErr = errMsg
-	}
-
-	// Lazy last-resort fallback: fetch public HTTP proxies if all configured routes (WARP/Tor/direct) failed
-	if resp == nil && r.Context().Err() == nil {
-		for _, fp := range fetchFreeHTTPProxies(r.Context(), 8) {
-			rResp, errMsg := tryRequest(attempt{proxy: fp, renew: false})
-			if rResp != nil {
-				resp = rResp
-				break
-			}
-			lastErr = errMsg
-		}
 	}
 
 	if resp == nil {
@@ -283,34 +268,4 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 		}},
 		"usage": map[string]int{"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
 	})
-}
-
-// fetchFreeHTTPProxies fetches a small batch of public HTTP proxies only when all primary routes fail.
-func fetchFreeHTTPProxies(ctx context.Context, limit int) []string {
-	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodGet, "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text&timeout=3000", nil)
-	if err != nil {
-		return nil
-	}
-	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		return nil
-	}
-	defer resp.Body.Close()
-	var out []string
-	sc := bufio.NewScanner(io.LimitReader(resp.Body, 32*1024))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(line, "http://") || strings.HasPrefix(line, "https://") {
-			out = append(out, line)
-			if len(out) >= limit {
-				break
-			}
-		}
-	}
-	return out
 }

@@ -247,6 +247,10 @@ func RenderEngineConfig(cfg *GatewayConfig) ([]byte, error) {
 	if stack == "" {
 		stack = "dual"
 	}
+	maxAttempts := cfg.MaxAttempts
+	if stack != "ipv6" && maxAttempts > 2 {
+		maxAttempts = 2
+	}
 
 	payload := map[string]any{
 		"listen":      fmt.Sprintf("127.0.0.1:%d", cfg.EnginePort),
@@ -268,7 +272,7 @@ func RenderEngineConfig(cfg *GatewayConfig) ([]byte, error) {
 			"anonymous": "https://opencode.ai/inference",
 		},
 		"retry": map[string]any{
-			"max_attempts":    cfg.MaxAttempts,
+			"max_attempts":    maxAttempts,
 			"timeout_seconds": cfg.TimeoutSeconds,
 		},
 		"models": map[string]any{

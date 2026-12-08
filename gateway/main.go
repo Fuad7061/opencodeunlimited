@@ -36,6 +36,7 @@ type App struct {
 	pm         *ProcessManager
 	registry   *ModelRegistry
 	httpClient *http.Client
+	engClient  *http.Client
 	proxy      *httputil.ReverseProxy
 }
 
@@ -48,6 +49,12 @@ func NewApp(stateDir string, cfg *GatewayConfig, pm *ProcessManager) (*App, erro
 		MaxIdleConns:        256,
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     90 * time.Second,
+	}
+	engTransport := &http.Transport{
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
+		ResponseHeaderTimeout: 12 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
 	}
 	rp := httputil.NewSingleHostReverseProxy(target)
 	rp.Transport = transport
@@ -66,6 +73,10 @@ func NewApp(stateDir string, cfg *GatewayConfig, pm *ProcessManager) (*App, erro
 		httpClient: &http.Client{
 			Timeout:   15 * time.Second,
 			Transport: transport,
+		},
+		engClient: &http.Client{
+			Timeout:   120 * time.Second,
+			Transport: engTransport,
 		},
 		proxy: rp,
 	}, nil
@@ -232,12 +243,50 @@ func (a *App) handleV1Chat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Restore body and forward to opencode2api engine if running, otherwise use built-in Go 4-gate engine
+	// Try opencode2api engine first; if it returns 429/403/5xx or is offline, fail over to Go 4-gate + Tor rotation
 	if health := a.fetchEngineHealth(); health["reachable"] == true {
-		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-		r.ContentLength = int64(len(bodyBytes))
-		a.proxy.ServeHTTP(w, r)
-		return
+		a.mu.RLock()
+		enginePort := a.cfg.EnginePort
+		a.mu.RUnlock()
+
+		engReq, err := http.NewRequestWithContext(r.Context(), r.Method, fmt.Sprintf("http://127.0.0.1:%d%s", enginePort, r.URL.RequestURI()), bytes.NewReader(bodyBytes))
+		if err == nil {
+			for k, vv := range r.Header {
+				for _, v := range vv {
+					engReq.Header.Add(k, v)
+				}
+			}
+			if engResp, err := a.engClient.Do(engReq); err == nil {
+				if engResp.StatusCode == http.StatusOK {
+					defer engResp.Body.Close()
+					for k, vv := range engResp.Header {
+						for _, v := range vv {
+							w.Header().Add(k, v)
+						}
+					}
+					w.WriteHeader(engResp.StatusCode)
+					flusher, _ := w.(http.Flusher)
+					buf := make([]byte, 4096)
+					for {
+						n, rErr := engResp.Body.Read(buf)
+						if n > 0 {
+							_, _ = w.Write(buf[:n])
+							if flusher != nil {
+								flusher.Flush()
+							}
+						}
+						if rErr != nil {
+							break
+						}
+					}
+					return
+				}
+				engResp.Body.Close()
+				a.pm.logs.Add(fmt.Sprintf("[gateway] engine returned HTTP %d, failing over to Tor/native rotation", engResp.StatusCode))
+			} else {
+				a.pm.logs.Add(fmt.Sprintf("[gateway] engine error (%v), failing over to Tor/native rotation", err))
+			}
+		}
 	}
 	a.handleOpenCodeNative(w, r, bodyBytes)
 }

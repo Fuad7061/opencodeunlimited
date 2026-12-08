@@ -114,10 +114,37 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 	upstreamPayload, _ := json.Marshal(reqMap)
 	proxies := a.egressCandidates()
 
+	// Build attempt list: custom proxies + up to 3 Tor circuits (with NEWNYM rotation) + direct
+	type attempt struct {
+		proxy string
+		renew bool
+	}
+	var attempts []attempt
+	for _, p := range proxies {
+		if strings.Contains(p, "19050") {
+			attempts = append(attempts,
+				attempt{proxy: p, renew: false},
+				attempt{proxy: p, renew: true},
+				attempt{proxy: p, renew: true},
+			)
+		} else {
+			attempts = append(attempts, attempt{proxy: p, renew: false})
+		}
+	}
+
 	var resp *http.Response
 	var lastErr string
-	for _, p := range proxies {
-		client := a.buildOpenCodeClient(p)
+	for _, att := range attempts {
+		if att.renew {
+			a.pm.RenewTorCircuit()
+			select {
+			case <-r.Context().Done():
+				writeJSON(w, http.StatusRequestTimeout, map[string]any{"error": map[string]string{"message": "request cancelled"}})
+				return
+			case <-time.After(1500 * time.Millisecond):
+			}
+		}
+		client := a.buildOpenCodeClient(att.proxy)
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, opencodeUpstream, bytes.NewReader(upstreamPayload))
 		if err != nil {
 			lastErr = err.Error()
@@ -138,7 +165,7 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 		if rResp.StatusCode == http.StatusTooManyRequests || rResp.StatusCode == http.StatusForbidden {
 			raw, _ := io.ReadAll(io.LimitReader(rResp.Body, 1024))
 			rResp.Body.Close()
-			lastErr = fmt.Sprintf("HTTP %d: %s", rResp.StatusCode, string(raw))
+			lastErr = fmt.Sprintf("HTTP %d via %s: %s", rResp.StatusCode, att.proxy, string(raw))
 			continue
 		}
 		resp = rResp

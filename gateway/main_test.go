@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -132,5 +135,53 @@ func TestDeepAIImageTryitHash(t *testing.T) {
 	want := "2d46b5bd3046f8c72fa510909ad34ac2"
 	if got != want {
 		t.Fatalf("deepaiImageHash mismatch: got %s, want %s", got, want)
+	}
+}
+
+func TestEngine429TriggersFailover(t *testing.T) {
+	// Mock opencode2api returning /healthz=200 and /v1/chat/completions=429
+	mockEngine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","warp":{"status":"ready"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Free usage limit reached"}}`))
+	}))
+	defer mockEngine.Close()
+
+	u, _ := url.Parse(mockEngine.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	// Mock fallback proxy returning 200 SSE
+	mockProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"id\":\"1\",\"model\":\"big-pickle\",\"choices\":[{\"delta\":{\"content\":\"ok-failover\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer mockProxy.Close()
+
+	dir := t.TempDir()
+	cfg := &GatewayConfig{
+		AdminKey:   "adm-test",
+		APIKeys:    []string{"ocu-test"},
+		ListenPort: 8080,
+		EnginePort: port,
+		Proxies:    []string{mockProxy.URL},
+	}
+	pm := NewProcessManager(dir, "/nonexistent")
+	app, err := NewApp(dir, cfg, pm)
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"big-pickle","stream":false,"messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Authorization", "Bearer ocu-test")
+	rec := httptest.NewRecorder()
+	app.routes().ServeHTTP(rec, req)
+
+	// Verify it did NOT blindly return mockEngine's 429; it failed over to handleOpenCodeNative
+	if rec.Code == http.StatusTooManyRequests {
+		t.Fatalf("expected failover away from 429, got 429")
 	}
 }

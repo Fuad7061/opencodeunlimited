@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -295,9 +296,15 @@ func (a *App) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	health := a.fetchEngineHealth()
 	reachable, _ := health["reachable"].(bool)
 	freeOC, _, _, _ := a.registry.GetAll(false)
+	torUp := false
+	if conn, err := net.DialTimeout("tcp", "127.0.0.1:19050", 100*time.Millisecond); err == nil {
+		_ = conn.Close()
+		torUp = true
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":          "ok",
 		"engine_ready":    reachable,
+		"tor_running":     torUp,
 		"uptime_seconds":  a.pm.UptimeSeconds(),
 		"opencode_models": len(freeOC),
 		"deepai_models":   len(DeepAIFreeModels),

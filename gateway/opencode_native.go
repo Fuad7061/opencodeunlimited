@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -69,16 +70,18 @@ func hasReadTool(tools []any) bool {
 
 func (a *App) buildOpenCodeClient(proxyStr string) *http.Client {
 	tr := &http.Transport{
-		MaxIdleConns:        64,
-		MaxIdleConnsPerHost: 16,
-		IdleConnTimeout:     60 * time.Second,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       60 * time.Second,
+		TLSHandshakeTimeout:   4 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
 	}
 	if proxyStr != "" && proxyStr != "direct" {
 		if u, err := url.Parse(proxyStr); err == nil {
 			tr.Proxy = http.ProxyURL(u)
 		}
 	}
-	return &http.Client{Timeout: 120 * time.Second, Transport: tr}
+	return &http.Client{Timeout: 60 * time.Second, Transport: tr}
 }
 
 // handleOpenCodeNative serves OpenCode free-tier models directly from Go using all 4 gates
@@ -114,7 +117,7 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 	upstreamPayload, _ := json.Marshal(reqMap)
 	proxies := a.egressCandidates()
 
-	// Build attempt list: custom proxies + up to 3 Tor circuits (with NEWNYM rotation) + direct
+	// Build attempt list: custom proxies + up to 5 Tor circuits (with NEWNYM rotation) + direct
 	type attempt struct {
 		proxy string
 		renew bool
@@ -126,29 +129,27 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 				attempt{proxy: p, renew: false},
 				attempt{proxy: p, renew: true},
 				attempt{proxy: p, renew: true},
+				attempt{proxy: p, renew: true},
+				attempt{proxy: p, renew: true},
 			)
 		} else {
 			attempts = append(attempts, attempt{proxy: p, renew: false})
 		}
 	}
 
-	var resp *http.Response
-	var lastErr string
-	for _, att := range attempts {
+	tryRequest := func(att attempt) (*http.Response, string) {
 		if att.renew {
 			a.pm.RenewTorCircuit()
 			select {
 			case <-r.Context().Done():
-				writeJSON(w, http.StatusRequestTimeout, map[string]any{"error": map[string]string{"message": "request cancelled"}})
-				return
+				return nil, "request cancelled"
 			case <-time.After(1500 * time.Millisecond):
 			}
 		}
 		client := a.buildOpenCodeClient(att.proxy)
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, opencodeUpstream, bytes.NewReader(upstreamPayload))
 		if err != nil {
-			lastErr = err.Error()
-			continue
+			return nil, err.Error()
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer public")
@@ -159,17 +160,37 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 
 		rResp, err := client.Do(req)
 		if err != nil {
-			lastErr = err.Error()
-			continue
+			return nil, err.Error()
 		}
 		if rResp.StatusCode == http.StatusTooManyRequests || rResp.StatusCode == http.StatusForbidden {
-			raw, _ := io.ReadAll(io.LimitReader(rResp.Body, 1024))
+			raw, _ := io.ReadAll(io.LimitReader(rResp.Body, 512))
 			rResp.Body.Close()
-			lastErr = fmt.Sprintf("HTTP %d via %s: %s", rResp.StatusCode, att.proxy, string(raw))
-			continue
+			return nil, fmt.Sprintf("HTTP %d via %s: %s", rResp.StatusCode, att.proxy, string(raw))
 		}
-		resp = rResp
-		break
+		return rResp, ""
+	}
+
+	var resp *http.Response
+	var lastErr string
+	for _, att := range attempts {
+		rResp, errMsg := tryRequest(att)
+		if rResp != nil {
+			resp = rResp
+			break
+		}
+		lastErr = errMsg
+	}
+
+	// Lazy last-resort fallback: fetch public HTTP proxies if all configured routes (WARP/Tor/direct) failed
+	if resp == nil && r.Context().Err() == nil {
+		for _, fp := range fetchFreeHTTPProxies(r.Context(), 8) {
+			rResp, errMsg := tryRequest(attempt{proxy: fp, renew: false})
+			if rResp != nil {
+				resp = rResp
+				break
+			}
+			lastErr = errMsg
+		}
 	}
 
 	if resp == nil {
@@ -262,4 +283,34 @@ func (a *App) handleOpenCodeNative(w http.ResponseWriter, r *http.Request, bodyB
 		}},
 		"usage": map[string]int{"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
 	})
+}
+
+// fetchFreeHTTPProxies fetches a small batch of public HTTP proxies only when all primary routes fail.
+func fetchFreeHTTPProxies(ctx context.Context, limit int) []string {
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text&timeout=3000", nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return nil
+	}
+	defer resp.Body.Close()
+	var out []string
+	sc := bufio.NewScanner(io.LimitReader(resp.Body, 32*1024))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "http://") || strings.HasPrefix(line, "https://") {
+			out = append(out, line)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
 }

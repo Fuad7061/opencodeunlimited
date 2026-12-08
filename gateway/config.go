@@ -18,6 +18,7 @@ var deepaiProviderJSON []byte
 
 // GatewayConfig holds all user-editable settings for the gateway and opencode2api engine.
 type GatewayConfig struct {
+	ConfigVersion          int      `json:"config_version,omitempty"`
 	AdminKey               string   `json:"admin_key"`
 	APIKeys                []string `json:"api_keys"`
 	ListenPort             int      `json:"listen_port"`
@@ -156,6 +157,7 @@ func defaultConfig() *GatewayConfig {
 	}
 
 	return &GatewayConfig{
+		ConfigVersion:          2,
 		AdminKey:               adminKey,
 		APIKeys:                apiKeys,
 		ListenPort:             port,
@@ -198,6 +200,13 @@ func LoadOrInitConfig(stateDir string) (*GatewayConfig, bool, error) {
 		}
 		if cfg.AdminKey == "" {
 			cfg.AdminKey = randomToken("adm-", 18)
+		}
+		if cfg.ConfigVersion < 2 {
+			cfg.ConfigVersion = 2
+			if envBool("ENABLE_TOR", false) {
+				cfg.EnableTor = true
+			}
+			_ = SaveConfig(stateDir, &cfg)
 		}
 		return &cfg, false, nil
 	}

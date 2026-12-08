@@ -1,0 +1,9 @@
+.git
+.github
+.DS_Store
+*.md
+scripts
+tests
+docker-compose.yml
+.env
+.env.*

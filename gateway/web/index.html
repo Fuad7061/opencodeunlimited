@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCode Unlimited — Control Plane</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-2: #0d1320;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    .hidden { display: none !important; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px 18px 64px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-logo {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-weight: 800; color: #082f49; font-size: 0.95rem;
+    }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+    .tabs {
+      display: flex; gap: 6px; margin: 16px 0 22px; border-bottom: 1px solid var(--border);
+      padding-bottom: 10px; overflow-x: auto;
+    }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 0.88rem; font-weight: 600;
+      white-space: nowrap; transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--surface); }
+    .tab-btn.active { background: rgba(56,189,248,0.14); color: var(--accent); border-color: rgba(56,189,248,0.3); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+      border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      background: #1e293b; color: var(--muted);
+    }
+    .badge.ok { background: rgba(34,197,94,0.15); color: var(--ok); }
+    .badge.warn { background: rgba(245,158,11,0.15); color: var(--warn); }
+    .badge.err { background: rgba(239,68,68,0.15); color: var(--err); }
+    .badge.info { background: rgba(56,189,248,0.15); color: var(--accent); }
+    .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 18px; }
+    .grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); margin-bottom: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; font-weight: 600; }
+    .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-val { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+    .stat-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 11px 0 4px; }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-size: 0.88rem; font-family: inherit;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.81rem; min-height: 86px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+      font-size: 0.85rem; font-weight: 600; background: var(--accent); color: #082f49;
+      transition: filter 0.15s ease;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .btn-ghost { background: transparent; border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover { background: #1e293b; }
+    .btn-ok { background: rgba(34,197,94,0.18); color: var(--ok); border-color: rgba(34,197,94,0.35); }
+    .btn-danger { background: rgba(239,68,68,0.16); color: var(--err); border-color: rgba(239,68,68,0.3); }
+    .btn-sm { padding: 5px 10px; font-size: 0.77rem; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 0.88rem; }
+    .key-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; margin-bottom: 6px; font-family: ui-monospace, monospace; font-size: 0.82rem;
+    }
+    .logs {
+      background: #05080f; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; font-family: ui-monospace, monospace; font-size: 0.78rem;
+      max-height: 280px; overflow-y: auto; white-space: pre-wrap; color: #cbd5e1;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .chat-box {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; height: 390px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    }
+    .msg { max-width: 85%; padding: 10px 14px; border-radius: 10px; font-size: 0.9rem; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.3); }
+    .msg.assistant { align-self: flex-start; background: #161f33; border: 1px solid var(--border); }
+    .msg-meta { font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; }
+    .login-box { max-width: 410px; margin: 12vh auto; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px;
+      background: #1e293b; border: 1px solid var(--border); font-size: 0.85rem; z-index: 99;
+    }
+    code { background: #1e293b; padding: 2px 6px; border-radius: 4px; font-size: 0.83em; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="container login-box">
+    <div class="card">
+      <div class="brand" style="margin-bottom:10px;">
+        <div class="brand-logo">∞</div>
+        <h1>OpenCode Unlimited</h1>
+      </div>
+      <p style="color:var(--muted);font-size:0.87rem;margin-top:4px;">
+        Protected control plane. Enter your <code>ADMIN_KEY</code> to unlock.
+      </p>
+      <form id="loginForm">
+        <label for="adminKeyInput">Admin Key</label>
+        <input id="adminKeyInput" type="password" placeholder="adm-..." required autocomplete="current-password" />
+        <div style="margin-top:14px;">
+          <button class="btn" style="width:100%;" type="submit">Unlock Dashboard</button>
+        </div>
+        <p id="loginErr" style="color:var(--err);font-size:0.83rem;margin-top:10px;" class="hidden"></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="appView" class="container hidden">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-logo">∞</div>
+        <div>
+          <h1>OpenCode Unlimited</h1>
+          <div style="font-size:0.76rem;color:var(--muted);">Endpoint: <code id="baseUrlPreview"></code></div>
+        </div>
+        <span id="statusBadge" class="badge">Checking...</span>
+      </div>
+      <div class="row">
+        <button class="btn btn-ok btn-sm" onclick="autoFreeSetup()">⚡ Auto-Free Setup</button>
+        <button class="btn btn-ghost btn-sm" onclick="syncModels()">↻ Sync Models</button>
+        <button class="btn btn-danger btn-sm" onclick="logout()">Lock</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
+      <button class="tab-btn" data-tab="playground" onclick="switchTab('playground')">Playground</button>
+      <button class="tab-btn" data-tab="images" onclick="switchTab('images')">Image Playground</button>
+      <button class="tab-btn" data-tab="opencode" onclick="switchTab('opencode')">OpenCode</button>
+      <button class="tab-btn" data-tab="deepai" onclick="switchTab('deepai')">DeepAI</button>
+      <button class="tab-btn" data-tab="docs" onclick="switchTab('docs')">API Docs (cURL)</button>
+      <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">Settings &amp; Egress</button>
+    </div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div id="tab-overview" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <div class="stat-label">OpenCode Free Models</div>
+          <div id="statOCFree" class="stat-val">—</div>
+          <div id="statOCTotal" class="stat-sub">Synced from server</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">DeepAI Free Models</div>
+          <div id="statDeepAI" class="stat-val">11</div>
+          <div class="stat-sub">Built-in zero-key proxy</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">WARP Egress Pool</div>
+          <div id="statWarp" class="stat-val">—</div>
+          <div id="statWarpSub" class="stat-sub">—</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Gateway Uptime</div>
+          <div id="statUptime" class="stat-val">—</div>
+          <div id="statV6" class="stat-sub">—</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <h2 style="margin:0;">Live Engine &amp; Gateway Logs</h2>
+          <div class="row">
+            <button class="btn btn-ghost btn-sm" onclick="refreshState()">Refresh</button>
+            <button class="btn btn-ghost btn-sm" onclick="rotatePool()">Restart Engine</button>
+          </div>
+        </div>
+        <div id="logsBox" class="logs">Loading...</div>
+      </div>
+    </div>
+
+    <!-- TAB 2: PLAYGROUND -->
+    <div id="tab-playground" class="tab-panel hidden">
+      <div class="grid-2" style="grid-template-columns: 300px 1fr;">
+        <div class="card">
+          <h2>Chat Configuration</h2>
+          <label for="pgModel">Model</label>
+          <select id="pgModel"></select>
+          <label for="pgSystem">System Prompt</label>
+          <textarea id="pgSystem" placeholder="You are a helpful coding assistant."></textarea>
+          <div class="switch-row" style="margin-top:8px;">
+            <span>Stream Response (SSE)</span>
+            <input id="pgStream" type="checkbox" checked />
+          </div>
+          <div style="margin-top:12px;" class="row">
+            <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="clearChat()">Clear Chat</button>
+          </div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+          <div id="chatBox" class="chat-box">
+            <div class="msg assistant"><div class="msg-meta">System</div>Select a DeepAI or OpenCode model and send a message to test live responses.</div>
+          </div>
+          <form id="pgForm" class="row">
+            <input id="pgInput" type="text" placeholder="Ask anything..." style="flex:1;" autocomplete="off" />
+            <button class="btn" type="submit" id="pgSendBtn">Send</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2B: IMAGE PLAYGROUND -->
+    <div id="tab-images" class="tab-panel hidden">
+      <div class="grid-2" style="grid-template-columns: 330px 1fr;">
+        <div class="card">
+          <h2>Image Generation &amp; Edit</h2>
+          <label for="imgMode">Mode</label>
+          <select id="imgMode" onchange="toggleImgMode()">
+            <option value="generate" selected>Generate Image (/v1/images/generations)</option>
+            <option value="edit">Edit Image (/v1/images/edits)</option>
+          </select>
+          <div id="imgGenFields">
+            <label for="imgStyleFilter">Search 120+ Styles</label>
+            <input id="imgStyleFilter" type="text" placeholder="Filter styles (e.g. cyberpunk, anime)..." oninput="renderImageModels()" />
+            <label for="imgModel">Style Model (<span id="imgStyleCount">0</span>)</label>
+            <select id="imgModel"></select>
+            <label for="imgSize">Size (Width × Height)</label>
+            <select id="imgSize">
+              <option value="832x448">832 × 448 (Landscape)</option>
+              <option value="448x832">448 × 832 (Portrait)</option>
+              <option value="768x576">768 × 576 (4:3)</option>
+              <option value="512x512" selected>512 × 512 (Square)</option>
+              <option value="1024x1024">1024 × 1024 (HD Square)</option>
+            </select>
+          </div>
+          <div id="imgEditFields" class="hidden">
+            <label for="imgSourceUrl">Source Image URL</label>
+            <input id="imgSourceUrl" type="text" placeholder="https://..." />
+          </div>
+          <label for="imgQuality">Quality</label>
+          <select id="imgQuality">
+            <option value="hd" selected>HD</option>
+            <option value="standard">Standard</option>
+          </select>
+          <div class="switch-row" style="margin-top:8px;">
+            <span>Magic Rewrite</span>
+            <input id="imgMagic" type="checkbox" checked />
+          </div>
+          <p style="font-size:0.78rem;color:var(--ok);margin-top:10px;">
+            Works 100% free without any DeepAI API key (auto-mints <code>tryit</code> + device cookie per request).
+          </p>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+          <form id="imgForm" class="row">
+            <input id="imgPrompt" type="text" placeholder="Describe the image to generate (e.g. dog with cat)..." style="flex:1;" autocomplete="off" />
+            <button class="btn" type="submit" id="imgGenBtn">Generate</button>
+          </form>
+          <div id="imgResultBox" class="chat-box" style="height:410px;align-items:center;justify-content:center;text-align:center;">
+            <span style="color:var(--muted);">Select any of the 120+ DeepAI styles and click Generate.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: OPENCODE -->
+    <div id="tab-opencode" class="tab-panel hidden">
+      <div class="grid-2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <h2 style="margin:0;">Live Server Model Sync</h2>
+            <button class="btn btn-sm" onclick="syncModels()">Sync Now</button>
+          </div>
+          <p style="font-size:0.84rem;color:var(--muted);margin:8px 0;">
+            Fetched dynamically from <code>https://opencode.ai/zen/v1/models</code> so new/renamed official models appear automatically.
+          </p>
+          <div id="syncMeta" style="font-size:0.8rem;color:var(--accent);"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <h2 style="margin:0;">4-Gate Upstream Probe</h2>
+            <button class="btn btn-sm btn-ghost" onclick="runGateProbe()">Run Live Probe</button>
+          </div>
+          <p style="font-size:0.84rem;color:var(--muted);margin:8px 0;">
+            Tests <code>User-Agent</code>, <code>x-opencode-session</code>, <code>read</code> tool, and <code>stream: true</code> directly against OpenCode.
+          </p>
+          <pre id="probeOut" class="logs" style="max-height:110px;">Click "Run Live Probe" to test.</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <div class="row">
+            <h2 style="margin:0;">OpenCode Models</h2>
+            <label style="margin:0 0 0 10px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="ocFreeOnly" type="checkbox" checked onchange="renderOpenCodeTable()" /> Free-Tier Only
+            </label>
+          </div>
+          <input id="ocSearch" type="text" placeholder="Filter models..." style="max-width:240px;" oninput="renderOpenCodeTable()" />
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Model ID</th><th>Name</th><th>Tier</th><th>Context</th><th>Capabilities</th><th>Action</th></tr></thead>
+            <tbody id="ocTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: DEEPAI -->
+    <div id="tab-deepai" class="tab-panel hidden">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;">Built-in DeepAI2API Proxy (Zero-Account)</h2>
+            <p style="font-size:0.85rem;color:var(--muted);margin:4px 0 0;">
+              Computes per-request <code>tryit</code> MD5 keys locally and serves OpenAI-compatible <code>/v1/chat/completions</code> with streaming SSE.
+              All 27 DeepAI Code models are also included in <code>opencode.json</code>.
+            </p>
+          </div>
+          <span class="badge ok">Active (Built-in Go)</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>DeepAI Anonymous Free Models</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Model ID</th><th>Route</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="daTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: API DOCS (cURL) -->
+    <div id="tab-docs" class="tab-panel hidden">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>OpenAI-Compatible API Reference (cURL &amp; SDKs)</h2>
+        <p style="font-size:0.85rem;color:var(--muted);margin:0;">
+          All examples below are pre-filled with your live endpoint and active API key. Use any OpenCode or DeepAI model through the same <code>/v1</code> URL.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">1. List All Live Models</h2>
+            <button class="btn btn-ghost btn-sm" onclick="copyEl('curlModels')">Copy</button>
+          </div>
+          <pre id="curlModels" class="logs"></pre>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">2. Chat Completion (DeepAI Free)</h2>
+            <button class="btn btn-ghost btn-sm" onclick="copyEl('curlDeepAI')">Copy</button>
+          </div>
+          <pre id="curlDeepAI" class="logs"></pre>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">3. Streaming SSE (OpenCode Free)</h2>
+            <button class="btn btn-ghost btn-sm" onclick="copyEl('curlStream')">Copy</button>
+          </div>
+          <pre id="curlStream" class="logs"></pre>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">4. Image Generation (Optional DeepAI Key)</h2>
+            <button class="btn btn-ghost btn-sm" onclick="copyEl('curlImage')">Copy</button>
+          </div>
+          <pre id="curlImage" class="logs"></pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <h2 style="margin:0;">5. Python OpenAI SDK Example</h2>
+          <button class="btn btn-ghost btn-sm" onclick="copyEl('sdkPython')">Copy</button>
+        </div>
+        <pre id="sdkPython" class="logs"></pre>
+      </div>
+    </div>
+
+    <!-- TAB 6: SETTINGS & EGRESS -->
+    <div id="tab-settings" class="tab-panel hidden">
+      <div class="grid-2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <h2 style="margin:0;">API Keys &amp; Admin Security</h2>
+            <button class="btn btn-sm" onclick="saveConfig()">Save Keys</button>
+          </div>
+          <label>Client API Keys (editable — <code>Authorization: Bearer &lt;key&gt;</code>)</label>
+          <div id="apiKeysList"></div>
+          <div class="row" style="margin-top:8px;">
+            <input id="newApiKey" type="text" placeholder="Custom key or blank to generate" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm" type="button" onclick="addApiKey()">+ Add</button>
+          </div>
+          <label for="adminKeyEdit">Admin Key (Dashboard Login)</label>
+          <div class="row">
+            <input id="adminKeyEdit" type="password" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm" type="button" onclick="toggleVis('adminKeyEdit')">Show</button>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="regenAdminKey()">Generate</button>
+          </div>
+          <label for="deepaiKeyEdit">DeepAI API Key (Optional — only for <code>/v1/images/generations</code>)</label>
+          <div class="row">
+            <input id="deepaiKeyEdit" type="password" placeholder="Leave empty for free anonymous chat" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm" type="button" onclick="toggleVis('deepaiKeyEdit')">Show</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <h2 style="margin:0;">Auto Egress (Cloudflare WARP &amp; Tor)</h2>
+            <button class="btn btn-ok btn-sm" onclick="autoFreeSetup()">⚡ Auto-Apply Free</button>
+          </div>
+          <div class="switch-row">
+            <span>Enable Built-in Userspace WARP</span>
+            <input id="warpEnabled" type="checkbox" />
+          </div>
+          <div class="switch-row">
+            <span>Accept Cloudflare WARP ToS</span>
+            <input id="warpTos" type="checkbox" />
+          </div>
+          <div class="switch-row">
+            <span>Enable Tor SOCKS5 Fallback (<code>127.0.0.1:19050</code>)</span>
+            <input id="enableTor" type="checkbox" />
+          </div>
+          <div class="row">
+            <div style="flex:1;">
+              <label for="warpPoolSize">Pool Size (1–32)</label>
+              <input id="warpPoolSize" type="number" min="1" max="32" />
+            </div>
+            <div style="flex:1;">
+              <label for="warpStack">IP Stack</label>
+              <select id="warpStack">
+                <option value="ipv6">ipv6 (best with /64)</option>
+                <option value="dual">dual</option>
+                <option value="ipv4">ipv4</option>
+              </select>
+            </div>
+          </div>
+          <label for="warpSourceV6">Routed IPv6 /64 <span id="detectedV6Hint" style="color:var(--accent);"></span></label>
+          <input id="warpSourceV6" type="text" placeholder="2001:db8::/64 (optional)" />
+          <label for="proxiesInput">Custom Proxies (one per line)</label>
+          <textarea id="proxiesInput" placeholder="direct"></textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Performance &amp; Retry Tuning</h2>
+        <div class="grid">
+          <div>
+            <label for="maxAttempts">Max Retry Attempts</label>
+            <input id="maxAttempts" type="number" min="1" max="32" />
+          </div>
+          <div>
+            <label for="timeoutSec">Request Timeout (s)</label>
+            <input id="timeoutSec" type="number" min="10" max="600" />
+          </div>
+          <div>
+            <label for="maxIdleConns">Max Idle Connections</label>
+            <input id="maxIdleConns" type="number" min="16" max="1024" />
+          </div>
+          <div>
+            <label for="cooldownSec">Failure Cooldown (s)</label>
+            <input id="cooldownSec" type="number" min="1" max="300" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px;">
+          <button class="btn" onclick="saveConfig()">Save &amp; Apply All Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    let state = null;
+    let chatHistory = [];
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 3000);
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + name));
+    }
+
+    function toggleVis(id) {
+      const el = document.getElementById(id);
+      el.type = el.type === 'password' ? 'text' : 'password';
+    }
+
+    function genKey() {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return 'ocu-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { credentials: 'same-origin', ...opts });
+      if (res.status === 401) {
+        document.getElementById('appView').classList.add('hidden');
+        document.getElementById('loginView').classList.remove('hidden');
+        throw new Error('Unauthorized');
+      }
+      return res;
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const key = document.getElementById('adminKeyInput').value.trim();
+      const errEl = document.getElementById('loginErr');
+      errEl.classList.add('hidden');
+      const res = await fetch('/admin/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ admin_key: key }),
+      });
+      if (!res.ok) {
+        errEl.textContent = 'Invalid Admin Key';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('adminKeyInput').value = '';
+      await refreshState();
+    });
+
+    async function logout() {
+      await fetch('/admin/api/logout', { method: 'POST' });
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    function renderImageModels() {
+      const sel = document.getElementById('imgModel');
+      const prev = sel.value;
+      const q = (document.getElementById('imgStyleFilter')?.value || '').trim().toLowerCase();
+      const all = state.deepai_image_models || [];
+      document.getElementById('imgStyleCount').textContent = all.length;
+      const list = all.filter(m => !q || m.id.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q));
+      sel.innerHTML = list.map(m => `<option value="${m.id}">${m.name || m.id} (${m.id})</option>`).join('');
+      if (prev && list.some(m => m.id === prev)) sel.value = prev;
+    }
+
+    function openInPlayground(modelId) {
+      document.getElementById('pgModel').value = modelId;
+      switchTab('playground');
+    }
+
+    function renderPlaygroundModels() {
+      const sel = document.getElementById('pgModel');
+      const prev = sel.value;
+      const da = (state.deepai_models || []).map(m => `<option value="${m.id}">[DeepAI] ${m.id}</option>`).join('');
+      const oc = (state.opencode_free || []).map(m => `<option value="${m.id}">[OpenCode] ${m.id}</option>`).join('');
+      sel.innerHTML = `<optgroup label="DeepAI Free (Built-in No-Key)">${da}</optgroup><optgroup label="OpenCode Free (Live Server)">${oc}</optgroup>`;
+      if (prev) sel.value = prev;
+    }
+
+    function renderOpenCodeTable() {
+      const freeOnly = document.getElementById('ocFreeOnly').checked;
+      const q = document.getElementById('ocSearch').value.trim().toLowerCase();
+      const src = freeOnly ? (state.opencode_free || []) : (state.opencode_all || []);
+      const rows = src.filter(m => !q || m.id.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q));
+      const tbody = document.getElementById('ocTableBody');
+      tbody.innerHTML = rows.map(m => `
+        <tr>
+          <td><code>${m.id}</code></td>
+          <td>${m.name || m.id}</td>
+          <td>${m.free ? '<span class="badge ok">Free</span>' : `<span class="badge">$${m.price}</span>`}</td>
+          <td>${m.context ? Math.round(m.context/1000) + 'k' : '—'}</td>
+          <td>${m.reasoning ? '<span class="badge info">Reasoning</span> ' : ''}${m.tools ? '<span class="badge">Tools</span>' : ''}</td>
+          <td>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('${m.id}')">Copy</button>
+            <button class="btn btn-sm" onclick="openInPlayground('${m.id}')">Test</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="color:var(--muted);">No models matched. Click Sync Now.</td></tr>';
+    }
+
+    function renderDeepAITable() {
+      const da = state.deepai_models || [];
+      document.getElementById('daTableBody').innerHTML = da.map(m => `
+        <tr>
+          <td><code>${m.id}</code></td>
+          <td><code>/v1/chat/completions</code></td>
+          <td><span class="badge ok">Ready</span></td>
+          <td>
+            <button class="btn btn-ghost btn-sm" onclick="copyText('${m.id}')">Copy</button>
+            <button class="btn btn-sm" onclick="openInPlayground('${m.id}')">Playground</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderKeys(keys) {
+      const box = document.getElementById('apiKeysList');
+      box.innerHTML = '';
+      keys.forEach((k, idx) => {
+        const div = document.createElement('div');
+        div.className = 'key-item';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = k;
+        inp.style.flex = '1';
+        inp.style.fontFamily = 'ui-monospace, monospace';
+        inp.style.fontSize = '0.82rem';
+        inp.oninput = (e) => { state.config.api_keys[idx] = e.target.value; };
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn btn-ghost btn-sm';
+        copyBtn.textContent = 'Copy';
+        copyBtn.onclick = () => copyText(state.config.api_keys[idx]);
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn-danger btn-sm';
+        delBtn.textContent = '×';
+        delBtn.onclick = () => removeKey(idx);
+        div.appendChild(inp);
+        div.appendChild(copyBtn);
+        div.appendChild(delBtn);
+        box.appendChild(div);
+      });
+    }
+
+    function regenAdminKey() {
+      const bytes = new Uint8Array(18);
+      crypto.getRandomValues(bytes);
+      document.getElementById('adminKeyEdit').value = 'adm-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      toast('Generated new Admin Key (click Save Keys to apply)');
+    }
+
+    function copyEl(id) {
+      copyText(document.getElementById(id).textContent);
+    }
+
+    function renderDocs() {
+      const base = location.origin + '/v1';
+      const key = (state.config.api_keys || [])[0] || 'YOUR_API_KEY';
+      const ocModel = (state.opencode_free || [])[0]?.id || 'deepseek-v4.1-flash-free';
+
+      document.getElementById('curlModels').textContent =
+`curl -s ${base}/models \\
+  -H "Authorization: Bearer ${key}"`;
+
+      document.getElementById('curlDeepAI').textContent =
+`curl -s ${base}/chat/completions \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "glm-5.3-flash",
+    "stream": false,
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'`;
+
+      document.getElementById('curlStream').textContent =
+`curl -N ${base}/chat/completions \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${ocModel}",
+    "stream": true,
+    "messages": [{"role": "user", "content": "Write a Go hello world"}]
+  }'`;
+
+      document.getElementById('curlImage').textContent =
+`# Generate Image
+curl -s ${base}/images/generations \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"fantasy-world-generator","prompt":"dog with cat","size":"832x448","quality":"hd"}'
+
+# Edit Image
+curl -s ${base}/images/edits \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"image":"https://.../output.jpg","prompt":"change color to red","quality":"hd"}'`;
+
+      document.getElementById('sdkPython').textContent =
+`from openai import OpenAI
+
+client = OpenAI(base_url="${base}", api_key="${key}")
+resp = client.chat.completions.create(
+    model="glm-5.3-flash",  # or "${ocModel}"
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(resp.choices[0].message.content)`;
+    }
+
+    function copyText(txt) {
+      navigator.clipboard.writeText(txt);
+      toast('Copied: ' + txt);
+    }
+
+    function addApiKey() {
+      const inp = document.getElementById('newApiKey');
+      const val = inp.value.trim() || genKey();
+      state.config.api_keys.push(val);
+      inp.value = '';
+      renderKeys(state.config.api_keys);
+    }
+
+    function removeKey(idx) {
+      if (state.config.api_keys.length <= 1) return toast('At least one API key is required');
+      state.config.api_keys.splice(idx, 1);
+      renderKeys(state.config.api_keys);
+    }
+
+    async function refreshState() {
+      try {
+        const res = await api('/admin/api/state');
+        state = await res.json();
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('appView').classList.remove('hidden');
+        document.getElementById('baseUrlPreview').textContent = location.origin + '/v1';
+
+        const eh = state.engine_health || {};
+        const warp = eh.warp || {};
+        const badge = document.getElementById('statusBadge');
+        if (eh.reachable) {
+          badge.textContent = warp.status ? `All Systems Ready (WARP: ${warp.status})` : 'All Systems Ready (WARP Pool)';
+          badge.className = 'badge ok';
+        } else {
+          badge.textContent = 'Go Native + DeepAI Ready';
+          badge.className = 'badge ok';
+        }
+
+        const ocFree = state.opencode_free || [];
+        const ocAll = state.opencode_all || [];
+        document.getElementById('statOCFree').textContent = ocFree.length;
+        document.getElementById('statOCTotal').textContent = `${ocAll.length} total official models`;
+        document.getElementById('statDeepAI').textContent = (state.deepai_models || []).length;
+        document.getElementById('statWarp').textContent = eh.reachable ? `${warp.active ?? 0} active` : 'Standby';
+        document.getElementById('statWarpSub').textContent = `Cooling: ${warp.cooling ?? 0} • Standby: ${warp.standby ?? 0}`;
+        document.getElementById('statUptime').textContent = `${state.uptime_sec}s`;
+        document.getElementById('statV6').textContent = state.detected_ipv6 ? `IPv6: ${state.detected_ipv6}` : 'IPv4 / Dual';
+        document.getElementById('syncMeta').textContent = state.models_sync_error
+          ? 'Sync warning: ' + state.models_sync_error
+          : `Last synced: ${state.models_synced_at} (${ocFree.length} free / ${ocAll.length} total)`;
+
+        const c = state.config;
+        renderKeys(c.api_keys || []);
+        document.getElementById('adminKeyEdit').value = c.admin_key || '';
+        document.getElementById('deepaiKeyEdit').value = c.deepai_api_key || '';
+        document.getElementById('warpEnabled').checked = !!c.warp_enabled;
+        document.getElementById('warpTos').checked = !!c.warp_accept_tos;
+        document.getElementById('enableTor').checked = !!c.enable_tor;
+        document.getElementById('warpPoolSize').value = c.warp_pool_size || 6;
+        document.getElementById('warpStack').value = c.warp_stack || 'dual';
+        document.getElementById('warpSourceV6').value = c.warp_source_ipv6 || '';
+        document.getElementById('detectedV6Hint').textContent = state.detected_ipv6 ? `(detected: ${state.detected_ipv6})` : '(no global IPv6)';
+        document.getElementById('proxiesInput').value = (c.proxies || []).join('\n');
+        document.getElementById('maxAttempts').value = c.max_attempts || 8;
+        document.getElementById('timeoutSec').value = c.timeout_seconds || 180;
+        document.getElementById('maxIdleConns').value = c.max_idle_conns || 256;
+        document.getElementById('cooldownSec').value = c.failure_cooldown_seconds || 10;
+
+        renderPlaygroundModels();
+        renderImageModels();
+        renderOpenCodeTable();
+        renderDeepAITable();
+        renderDocs();
+
+        const logsEl = document.getElementById('logsBox');
+        logsEl.textContent = (state.logs || []).join('\n') || 'No logs yet.';
+        logsEl.scrollTop = logsEl.scrollHeight;
+      } catch (e) {
+        if (e.message !== 'Unauthorized') console.error(e);
+      }
+    }
+
+    async function syncModels() {
+      toast('Syncing live models from opencode.ai...');
+      await api('/admin/api/sync-models', { method: 'POST' });
+      await refreshState();
+      toast('Models synced!');
+    }
+
+    async function autoFreeSetup() {
+      const res = await api('/admin/api/auto-free', { method: 'POST' });
+      if (res.ok) {
+        toast('Auto-Free settings applied (WARP + IPv6/Tor + tuned pool)');
+        await refreshState();
+      }
+    }
+
+    async function runGateProbe() {
+      document.getElementById('probeOut').textContent = 'Probing opencode.ai/zen/v1/chat/completions...';
+      const res = await api('/admin/api/gate-probe', { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('probeOut').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function saveConfig() {
+      const c = state.config;
+      const proxies = document.getElementById('proxiesInput').value.split('\n').map(s => s.trim()).filter(Boolean);
+      const payload = {
+        admin_key: document.getElementById('adminKeyEdit').value.trim(),
+        deepai_api_key: document.getElementById('deepaiKeyEdit').value.trim(),
+        api_keys: c.api_keys,
+        warp_enabled: document.getElementById('warpEnabled').checked,
+        warp_accept_tos: document.getElementById('warpTos').checked,
+        enable_tor: document.getElementById('enableTor').checked,
+        warp_pool_size: parseInt(document.getElementById('warpPoolSize').value, 10) || 6,
+        warp_stack: document.getElementById('warpStack').value,
+        warp_source_ipv6: document.getElementById('warpSourceV6').value.trim(),
+        proxies,
+        max_attempts: parseInt(document.getElementById('maxAttempts').value, 10) || 8,
+        timeout_seconds: parseInt(document.getElementById('timeoutSec').value, 10) || 180,
+        max_idle_conns: parseInt(document.getElementById('maxIdleConns').value, 10) || 256,
+        failure_cooldown_seconds: parseInt(document.getElementById('cooldownSec').value, 10) || 10,
+      };
+      const res = await api('/admin/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        toast('Configuration saved & applied');
+        setTimeout(refreshState, 800);
+      } else {
+        const err = await res.json();
+        toast('Error: ' + (err.error || 'Failed to save'));
+      }
+    }
+
+    async function rotatePool() {
+      await api('/admin/api/rotate', { method: 'POST' });
+      toast('Engine restarting...');
+      setTimeout(refreshState, 1200);
+    }
+
+    function appendMsg(role, meta, text) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+      const m = document.createElement('div');
+      m.className = 'msg-meta';
+      m.textContent = meta;
+      const body = document.createElement('div');
+      body.textContent = text;
+      div.appendChild(m);
+      div.appendChild(body);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return { m, body, box };
+    }
+
+    function clearChat() {
+      chatHistory = [];
+      document.getElementById('chatBox').innerHTML = '';
+    }
+
+    document.getElementById('pgForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('pgInput');
+      const btn = document.getElementById('pgSendBtn');
+      const prompt = inp.value.trim();
+      if (!prompt) {
+        toast("Please type a message in 'Ask anything...'");
+        inp.focus();
+        return;
+      }
+      const model = document.getElementById('pgModel').value;
+      const sys = document.getElementById('pgSystem').value.trim();
+      const stream = document.getElementById('pgStream').checked;
+      const apiKey = (state.config.api_keys || [])[0] || '';
+
+      inp.value = '';
+      btn.disabled = true;
+      appendMsg('user', 'You', prompt);
+      const messages = [];
+      if (sys) messages.push({ role: 'system', content: sys });
+      chatHistory.push({ role: 'user', content: prompt });
+      messages.push(...chatHistory);
+
+      const t0 = performance.now();
+      const ui = appendMsg('assistant', `${model} • thinking...`, '');
+
+      try {
+        if (!stream) {
+          const res = await fetch('/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+            body: JSON.stringify({ model, messages, stream: false }),
+          });
+          const dt = Math.round(performance.now() - t0);
+          const data = await res.json();
+          const reply = data.choices?.[0]?.message?.content || data.error?.message || JSON.stringify(data);
+          ui.m.textContent = `${model} • ${dt}ms`;
+          ui.body.textContent = reply;
+          if (data.choices?.[0]?.message?.content) {
+            chatHistory.push({ role: 'assistant', content: reply });
+          }
+          return;
+        }
+
+        const res = await fetch('/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+          body: JSON.stringify({ model, messages, stream: true }),
+        });
+        if (!res.ok) {
+          const dt = Math.round(performance.now() - t0);
+          ui.m.textContent = `${model} • HTTP ${res.status} (${dt}ms)`;
+          ui.body.textContent = await res.text();
+          return;
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let full = '';
+        let buf = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const raw = line.slice(6).trim();
+            if (raw === '[DONE]') continue;
+            try {
+              const j = JSON.parse(raw);
+              const delta = j.choices?.[0]?.delta?.content || '';
+              if (delta) {
+                full += delta;
+                ui.body.textContent = full;
+                ui.box.scrollTop = ui.box.scrollHeight;
+              }
+            } catch {}
+          }
+        }
+        const dt = Math.round(performance.now() - t0);
+        ui.m.textContent = `${model} • ${dt}ms`;
+        if (full) chatHistory.push({ role: 'assistant', content: full });
+      } catch (err) {
+        ui.m.textContent = `${model} • Error`;
+        ui.body.textContent = err.message || String(err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    function toggleImgMode() {
+      const mode = document.getElementById('imgMode').value;
+      document.getElementById('imgGenFields').classList.toggle('hidden', mode === 'edit');
+      document.getElementById('imgEditFields').classList.toggle('hidden', mode !== 'edit');
+    }
+
+    document.getElementById('imgForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('imgPrompt');
+      const btn = document.getElementById('imgGenBtn');
+      const box = document.getElementById('imgResultBox');
+      const prompt = inp.value.trim();
+      if (!prompt) {
+        toast('Please enter an image prompt');
+        inp.focus();
+        return;
+      }
+      const mode = document.getElementById('imgMode').value;
+      const model = document.getElementById('imgModel').value || 'fantasy-world-generator';
+      const size = document.getElementById('imgSize').value;
+      const quality = document.getElementById('imgQuality').value;
+      const magic_rewrite = document.getElementById('imgMagic').checked;
+      const image = document.getElementById('imgSourceUrl').value.trim();
+      const apiKey = (state.config.api_keys || [])[0] || '';
+
+      if (mode === 'edit' && !image) {
+        toast('Please enter a Source Image URL');
+        return;
+      }
+
+      const endpoint = mode === 'edit' ? '/v1/images/edits' : '/v1/images/generations';
+      const reqBody = mode === 'edit'
+        ? { image, prompt, quality, magic_rewrite }
+        : { model, prompt, size, quality, magic_rewrite };
+
+      btn.disabled = true;
+      box.innerHTML = `<span style="color:var(--muted);">Processing via <code>${endpoint}</code>...</span>`;
+      const t0 = performance.now();
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+          body: JSON.stringify(reqBody),
+        });
+        const dt = Math.round(performance.now() - t0);
+        const data = await res.json();
+        const url = data.data?.[0]?.url;
+        if (res.ok && url) {
+          box.innerHTML = `
+            <img src="${url}" alt="Generated" style="max-height:330px;max-width:100%;border-radius:8px;border:1px solid var(--border);" />
+            <div class="row" style="margin-top:8px;justify-content:center;">
+              <span class="badge ok">${mode === 'edit' ? 'image-editor' : model} • ${dt}ms</span>
+              <a class="btn btn-ghost btn-sm" href="${url}" target="_blank">Open Image</a>
+              <button class="btn btn-ghost btn-sm" type="button" onclick="copyText('${url}')">Copy URL</button>
+            </div>`;
+        } else {
+          const msg = data.error?.message || JSON.stringify(data);
+          box.innerHTML = `<div class="logs" style="width:100%;text-align:left;color:var(--err);">HTTP ${res.status} (${dt}ms)\n${msg}</div>`;
+        }
+      } catch (err) {
+        box.innerHTML = `<div class="logs" style="width:100%;text-align:left;color:var(--err);">${err.message || err}</div>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    refreshState();
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+services:
+  opencode-unlimited:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opencode-unlimited
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - .env
+    volumes:
+      - opencode_unlimited_data:/var/lib/opencode2api
+
+volumes:
+  opencode_unlimited_data:
